@@ -612,9 +612,8 @@ const dailyStoryItem={k:'CANCIÓN DE NUESTRA MEMORIA · '+dailyStory.y,t:dailySt
 let dailyPool=[...todayItems,dailyStoryItem,...evergreen];
 let newsIndex=dailyPool.length?daySeed%dailyPool.length:0;
 function showNews(){if(!dailyPool.length)return;const item=dailyPool[newsIndex%dailyPool.length];const article=document.createElement('article');article.className='news-item';const kicker=document.createElement('div');kicker.className='news-kicker';kicker.textContent=item.k;const title=document.createElement('h4');title.textContent=item.t;const desc=document.createElement('p');desc.textContent=item.d;const source=document.createElement('div');source.className='news-date';source.textContent=item.s;article.append(kicker,title,desc,source);newsEl.replaceChildren(article);newsIndex=(newsIndex+1)%dailyPool.length;}
-// EFEMÉRIDES MUSICALES DINÁMICAS — fuente especializada: This Day In Music.
-// Se extraen solo acontecimientos vinculados a artistas del formato de MG Radio
-// y se traducen antes de mostrarlos. Wikipedia en español queda como respaldo.
+// EFEMÉRIDES MUSICALES DINÁMICAS — fuente especializada: Today in Tunes.
+// Solo se aceptan entradas del archivo musical y artistas de la programación MG.
 const musicNames=[
  'The Beatles','Beatles','Queen','Freddie Mercury','John Lennon','Paul McCartney','George Harrison','Ringo Starr',
  'Bon Jovi','Jon Bon Jovi','Guns N Roses','Madonna','Michael Jackson','Prince','Phil Collins','Genesis','Lionel Richie',
@@ -647,47 +646,56 @@ function mentionsMGArtist(text){
   return n.length>2&&normalized.includes(' '+n+' ');
  });
 }
-const musicMonthNames=['january','february','march','april','may','june','july','august','september','october','november','december'];
-const musicMonth=musicMonthNames[Number(mm)-1];
-const musicDateUrl='https://www.thisdayinmusic.com/on-this-day-in-music-'+musicMonth+'-'+Number(dd)+'/';
 async function translateMusicText(text){
  const url='https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t&q='+encodeURIComponent(text);
  const response=await fetch(url);
- if(!response.ok)throw new Error('No se pudo traducir el acontecimiento musical');
+ if(!response.ok)throw new Error('No se pudo traducir el texto musical');
  const data=await response.json();
  return (data[0]||[]).map(part=>part[0]||'').join('').replace(/\s+/g,' ').trim();
 }
 async function loadSpecialistMusicHistory(){
- const readerUrl='https://r.jina.ai/'+musicDateUrl;
- const response=await fetch(readerUrl,{headers:{'Accept':'text/plain','X-Respond-With':'text'}});
- if(!response.ok)throw new Error('La fuente musical especializada no respondió');
+ const monthNames=['january','february','march','april','may','june','july','august','september','october','november','december'];
+ const month=monthNames[Number(mm)-1];
+ const dateUrl='https://todayintunes.com/'+month+'-'+Number(dd)+'/';
+ const readerUrl='https://r.jina.ai/http://todayintunes.com/'+month+'-'+Number(dd)+'/';
+ const response=await fetch(readerUrl,{headers:{'Accept':'text/plain'}});
+ if(!response.ok)throw new Error('Today in Tunes no respondió');
  const content=await response.text();
- const escapedDay=Number(dd);
- const lines=content.split(/\r?\n/).map(line=>line.replace(/^\s*(?:[-*]\s*)?/,'').trim()).filter(Boolean);
- const candidates=[];
- const linePattern=new RegExp('^'+escapedDay+'\\s+'+musicMonth.slice(0,3)+'\\s+(\\d{4})\\s+(.+)$','i');
- for(const line of lines){
-  const match=line.match(linePattern);
-  if(!match)continue;
-  const year=match[1],eventText=match[2].replace(/\s+/g,' ').trim();
-  if(!eventText||!mentionsMGArtist(eventText))continue;
-  if(candidates.some(item=>musicNormalize(item.text)===musicNormalize(eventText)))continue;
-  candidates.push({year,text:eventText});
+ // La página separa cada ficha con número, año, tipo, titular y descripción.
+ const chunks=content.split(/(?=^\s*\d+\.\s+\d{4}\b)/m).slice(1);
+ const results=[];
+ for(const chunk of chunks){
+  const yearMatch=chunk.match(/^\s*\d+\.\s+(\d{4})\b/);
+  const typeMatch=chunk.match(/^\s*\d+\.\s+\d{4}[^\n]*\n+([^\n]+)/);
+  const titleMatch=chunk.match(/###\s+([^\n]+)/);
+  if(!yearMatch||!typeMatch||!titleMatch)continue;
+  const kind=typeMatch[1].trim();
+  if(!/^(Happened|Born|Died)\b/i.test(kind))continue;
+  const title=titleMatch[1].replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').trim();
+  const afterTitle=chunk.slice(titleMatch.index+titleMatch[0].length);
+  const description=(afterTitle.split(/\n\s*(?:【|Source:|Play on Spotify|Apple Music|Share this fact|Nothing matches)/i)[0]||'')
+   .replace(/^\s+|\s+$/g,'').replace(/\s+/g,' ').trim();
+  // El nombre del artista debe figurar en el titular, no solo en texto lateral.
+  if(!mentionsMGArtist(title+' '+description+' '+chunk))continue;
+  if(results.some(item=>musicNormalize(item.title)===musicNormalize(title)))continue;
+  results.push({year:yearMatch[1],kind,title,description});
  }
  const translated=[];
- for(const item of candidates.slice(0,8)){
+ for(const item of results.slice(0,8)){
   try{
-   const spanish=await translateMusicText(item.text);
-   if(!spanish||/[a-z]{3,}\s+[a-z]{3,}\s+[a-z]{3,}/i.test(spanish)&&spanish===item.text)continue;
-   const sentence=spanish.split(/(?<=[.!?])\s+/);
-   const headline=sentence.shift()||spanish;
+   const titleEs=await translateMusicText(item.title);
+   const descriptionEs=item.description?await translateMusicText(item.description):'';
+   if(!titleEs)continue;
+   const category=/^Born/i.test(item.kind)?'NACIMIENTO MUSICAL':/^Died/i.test(item.kind)?'RECUERDO MUSICAL':'UN DÍA COMO HOY';
    translated.push({
-    k:'HISTORIA MUSICAL · '+item.year,
-    t:headline.length>145?headline.slice(0,142)+'…':headline,
-    d:sentence.join(' ').trim()||'Acontecimiento musical recogido por el archivo histórico de This Day In Music.',
-    s:'Fuente: This Day In Music · '+musicDateUrl
+    k:category+' · '+item.year,
+    t:titleEs,
+    d:descriptionEs||'Acontecimiento musical recogido por Today in Tunes.',
+    s:'Fuente: Today in Tunes · '+dateUrl
    });
-  }catch(error){console.warn('No se pudo traducir una efeméride; se omite para evitar mostrarla en inglés.',error);}
+  }catch(error){
+   console.warn('Se omitió una ficha que no pudo traducirse completamente.',error);
+  }
  }
  return translated;
 }
@@ -696,36 +704,7 @@ async function loadDailyMusicHistory(){
  try{
   found=await loadSpecialistMusicHistory();
  }catch(error){
-  console.warn('No se pudo consultar This Day In Music; se utilizará Wikipedia en español.',error);
- }
- // Respaldo: solo resultados de Wikipedia en español y filtrados por artistas musicales.
- if(!found.length){
-  const requests=['events','births','deaths'].map(category=>{
-   const url='https://es.wikipedia.org/api/rest_v1/feed/onthisday/'+category+'/'+mm+'/'+dd;
-   return fetch(url,{headers:{'accept':'application/json'}}).then(async response=>{
-    if(!response.ok)throw new Error('Wikipedia '+category+' HTTP '+response.status);
-    return {category,data:await response.json()};
-   });
-  });
-  const results=await Promise.allSettled(requests);
-  for(const result of results){
-   if(result.status!=='fulfilled')continue;
-   const {category,data}=result.value;
-   for(const entry of (Array.isArray(data[category])?data[category]:[])){
-    const pages=Array.isArray(entry.pages)?entry.pages:[];
-    const combined=String(entry.text||'')+' '+pages.map(page=>page&&page.title||'').join(' ');
-    if(!mentionsMGArtist(combined))continue;
-    const page=pages.find(item=>item&&item.extract)||pages[0];
-    const headline=String(entry.text||'').trim();
-    if(!headline)continue;
-    found.push({
-     k:(category==='births'?'NACIMIENTO MUSICAL':category==='deaths'?'RECUERDO MUSICAL':'HISTORIA MUSICAL')+(entry.year?' · '+entry.year:''),
-     t:headline,
-     d:page&&page.extract?String(page.extract).replace(/\s+/g,' ').slice(0,250):'Acontecimiento musical documentado en Wikipedia en español.',
-     s:'Fuente: Wikipedia en español · '+(page&&page.content_urls&&page.content_urls.desktop&&page.content_urls.desktop.page||'https://es.wikipedia.org/')
-    });
-   }
-  }
+  console.warn('No se pudo consultar Today in Tunes; se mantienen las efemérides locales y los tips.',error);
  }
  const seen=new Set(todayItems.map(item=>musicNormalize(item.t)));
  const unique=found.filter(item=>{
@@ -738,7 +717,7 @@ async function loadDailyMusicHistory(){
   dailyPool=[...todayItems,dailyStoryItem,...evergreen];
   newsIndex=0;showNews();
  }else{
-  console.info('No se encontraron efemérides musicales verificables para esta fecha; se mantienen los tips y curiosidades.');
+  console.info('No hay efemérides de artistas de MG verificadas para esta fecha; se mantienen los tips y curiosidades.');
  }
 }
 loadDailyMusicHistory().catch(error=>console.warn('No se pudieron cargar las efemérides musicales:',error));
