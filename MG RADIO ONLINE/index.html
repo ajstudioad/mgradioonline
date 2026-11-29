@@ -612,8 +612,9 @@ const dailyStoryItem={k:'CANCIÓN DE NUESTRA MEMORIA · '+dailyStory.y,t:dailySt
 let dailyPool=[...todayItems,dailyStoryItem,...evergreen];
 let newsIndex=dailyPool.length?daySeed%dailyPool.length:0;
 function showNews(){if(!dailyPool.length)return;const item=dailyPool[newsIndex%dailyPool.length];const article=document.createElement('article');article.className='news-item';const kicker=document.createElement('div');kicker.className='news-kicker';kicker.textContent=item.k;const title=document.createElement('h4');title.textContent=item.t;const desc=document.createElement('p');desc.textContent=item.d;const source=document.createElement('div');source.className='news-date';source.textContent=item.s;article.append(kicker,title,desc,source);newsEl.replaceChildren(article);newsIndex=(newsIndex+1)%dailyPool.length;}
-// EFEMERIDES MUSICALES DINAMICAS — solo artistas y hechos musicales verificables.
- // Wikipedia se conserva como fuente de consulta, pero nunca se acepta su feed general sin filtro estricto.
+// EFEMERIDES MUSICALES DINAMICAS — consulta separada de categorías y filtro musical.
+ // La ruta /all/ devuelve "selected", no "events/births/deaths"; por eso se consultan
+ // los tres feeds específicos. Se consulta en español e inglés para ampliar cobertura.
  const musicNames=[
   'The Beatles','Beatles','Queen','Freddie Mercury','John Lennon','Paul McCartney','George Harrison','Ringo Starr',
   'Bon Jovi','Jon Bon Jovi','Guns N Roses','Madonna','Michael Jackson','Prince','Phil Collins','Genesis','Lionel Richie',
@@ -626,14 +627,21 @@ function showNews(){if(!dailyPool.length)return;const item=dailyPool[newsIndex%d
   'The Killers','Maroon 5','Sheryl Crow','Randy Crawford','Simply Red','Chris de Burgh','Celine Dion','Mariah Carey',
   'Backstreet Boys','Spice Girls','Take That','Britney Spears','Robbie Williams','Santana','The Corrs',
   'Natalie Imbruglia','Alizée','Mecano','Hombres G','Los Prisioneros','La Unión','Los Enanitos Verdes',
-  'Joe Cocker','Cat Stevens','Yusuf Islam','Chaka Khan'
+  'Joe Cocker','Cat Stevens','Yusuf Islam','Chaka Khan','Leonard Cohen','Richard Marx','Seal','Sade','Shania Twain',
+  'The Cardigans','The Wallflowers','Counting Crows','Matchbox Twenty','The Verve','Oasis','Blur','The Offspring',
+  'The Smashing Pumpkins','Soundgarden','Pearl Jam','Rage Against the Machine','Lenny Kravitz','Rob Thomas',
+  'Enya','Sarah McLachlan','Norah Jones','Alicia Keys','Kelly Clarkson','Amy Winehouse','Dido','James Blunt',
+  'Ed Sheeran','Adele','Bruno Mars','The Weeknd','Harry Styles','Sam Smith','Dua Lipa','Miley Cyrus',
+  'Manic Street Preachers','Texas','Toto','Foreigner','Chicago','REO Speedwagon','Journey','Kansas',
+  'Electric Light Orchestra','ELO','Supertramp','The Alan Parsons Project','Mike Oldfield','Vangelis',
+  'M-Clan','La Oreja de Van Gogh','Amaral','Hombres G','Enanitos Verdes','Los Rodríguez','Andrés Calamaro'
  ];
  const musicActionWords=[
   'album','álbum','disco','sencillo','single','canción','song','concierto','actuó','actua','actuaron',
   'interpretó','interpreto','grabó','grabo','grabaron','publicó','publico','lanzó','lanzo','estrenó',
   'estreno','debutó','debuto','presentó','presento','gira','videoclip','video musical','number one',
   'número uno','chart','billboard','grammy','premio musical','recorded','released','performed','concert',
-  'music video','tour','songwriter','cantante','banda','grupo musical'
+  'music video','tour','songwriter'
  ];
  function musicNormalize(value){
   return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -645,59 +653,77 @@ function showNews(){if(!dailyPool.length)return;const item=dailyPool[newsIndex%d
   const normalized=' '+musicNormalize(value)+' ';
   return musicNames.some(name=>normalized.includes(' '+musicNormalize(name)+' '));
  }
+ function isClearlyMusicalPerson(entry,page){
+  const text=musicNormalize([entry&&entry.text,page&&page.description,page&&page.extract].filter(Boolean).join(' '));
+  return /\b(musician|musical artist|singer|songwriter|composer|guitarist|bassist|drummer|keyboardist|vocalist|cantante|musico|compositor|guitarrista|bajista|baterista|vocalista|integrante de .*banda)\b/.test(text);
+ }
  function isRelevantMusicEvent(entry,category){
   const headline=String(entry.text||'');
   const pages=Array.isArray(entry.pages)?entry.pages:[];
-  // Nacimientos y fallecimientos: el título del artículo debe ser exactamente un artista conocido.
   if(category==='births'||category==='deaths'){
-   return pages.some(page=>page&&exactMusicArtist(String(page.title||'').replace(/_/g,' ')));
+   return pages.some(page=>page&&(
+    exactMusicArtist(String(page.title||'').replace(/_/g,' '))||
+    (containsKnownArtist(headline)&&isClearlyMusicalPerson(entry,page))
+   ));
   }
-  // Otros acontecimientos: el propio titular debe nombrar al artista y describir un hecho musical.
+  const pageTitles=pages.map(page=>String(page&&page.title||'').replace(/_/g,' ')).join(' ');
+  const combined=headline+' '+pageTitles;
   const normalizedHeadline=musicNormalize(headline);
-  return containsKnownArtist(headline)&&musicActionWords.some(word=>normalizedHeadline.includes(musicNormalize(word)));
+  return containsKnownArtist(combined)&&musicActionWords.some(word=>normalizedHeadline.includes(musicNormalize(word)));
  }
  async function loadDailyMusicHistory(){
-  try{
-   const response=await fetch('https://es.wikipedia.org/api/rest_v1/feed/onthisday/all/'+mm+'/'+dd,{headers:{'accept':'application/json'}});
-   if(!response.ok)throw new Error('Wikipedia API '+response.status);
-   const data=await response.json();
-   const found=[];
-   for(const category of ['events','births','deaths']){
-    for(const entry of (data[category]||[])){
-     if(!isRelevantMusicEvent(entry,category))continue;
-     const pages=Array.isArray(entry.pages)?entry.pages:[];
-     const page=(category==='births'||category==='deaths')
-      ?pages.find(item=>item&&exactMusicArtist(String(item.title||'').replace(/_/g,' ')))
-      :pages.find(item=>item&&item.title);
-     const year=entry.year?String(entry.year):'';
-     const headline=String(entry.text||'').trim();
-     if(!headline)continue;
-     const extract=page&&page.extract?String(page.extract).replace(/\s+/g,' ').trim():'';
-     const description=extract?extract.slice(0,260):'Acontecimiento musical relacionado con un artista de nuestra programación.';
-     const url=page&&page.content_urls&&page.content_urls.desktop&&page.content_urls.desktop.page
-      ?page.content_urls.desktop.page:'https://es.wikipedia.org/wiki/'+encodeURIComponent(String(page&&page.title||'').replace(/ /g,'_'));
-     found.push({
-      k:(category==='births'?'NACIMIENTO MUSICAL':category==='deaths'?'RECUERDO MUSICAL':'HISTORIA MUSICAL')+(year?' · '+year:''),
-      t:headline,d:description,s:'Fuente: Wikipedia · '+url
-     });
-    }
+  const found=[];
+  const categories=['events','births','deaths'];
+  const languages=['es','en'];
+  const requests=[];
+  for(const lang of languages){
+   for(const category of categories){
+    const url='https://'+lang+'.wikipedia.org/api/rest_v1/feed/onthisday/'+category+'/'+mm+'/'+dd;
+    requests.push(fetch(url,{headers:{'accept':'application/json'}}).then(async response=>{
+     if(!response.ok)throw new Error(lang+'/'+category+' HTTP '+response.status);
+     return {lang,category,data:await response.json()};
+    }));
    }
-   const seen=new Set(todayItems.map(item=>musicNormalize(item.t)));
-   const unique=found.filter(item=>{
-    const key=musicNormalize(item.t);
-    if(!key||seen.has(key))return false;
-    seen.add(key);return true;
-   });
-   if(unique.length){
-    todayItems=[...todayItems,...unique];
-    dailyPool=[...todayItems,dailyStoryItem,...evergreen];
-    newsIndex=0;showNews();
+  }
+  const results=await Promise.allSettled(requests);
+  for(const result of results){
+   if(result.status!=='fulfilled')continue;
+   const {lang,category,data}=result.value;
+   const entries=Array.isArray(data[category])?data[category]:[];
+   for(const entry of entries){
+    if(!isRelevantMusicEvent(entry,category))continue;
+    const pages=Array.isArray(entry.pages)?entry.pages:[];
+    const page=(category==='births'||category==='deaths')
+     ?(pages.find(item=>item&&exactMusicArtist(String(item.title||'').replace(/_/g,' ')))||pages.find(item=>item&&isClearlyMusicalPerson(entry,item)))
+     :pages.find(item=>item&&item.title);
+    const year=entry.year?String(entry.year):'';
+    const headline=String(entry.text||'').trim();
+    if(!headline)continue;
+    const extract=page&&page.extract?String(page.extract).replace(/\s+/g,' ').trim():'';
+    const description=extract?extract.slice(0,260):'Acontecimiento musical documentado en la historia de este artista.';
+    const url=page&&page.content_urls&&page.content_urls.desktop&&page.content_urls.desktop.page
+     ?page.content_urls.desktop.page:'https://'+lang+'.wikipedia.org/wiki/'+encodeURIComponent(String(page&&page.title||'').replace(/ /g,'_'));
+    found.push({
+     k:(category==='births'?'NACIMIENTO MUSICAL':category==='deaths'?'RECUERDO MUSICAL':'HISTORIA MUSICAL')+(year?' · '+year:''),
+     t:headline,d:description,s:'Fuente: Wikipedia ('+lang.toUpperCase()+') · '+url
+    });
    }
-  }catch(error){
-   console.warn('No se pudieron cargar efemérides musicales; se conservan las efemérides locales y los tips:',error);
+  }
+  const seen=new Set(todayItems.map(item=>musicNormalize(item.t)));
+  const unique=found.filter(item=>{
+   const key=musicNormalize(item.t);
+   if(!key||seen.has(key))return false;
+   seen.add(key);return true;
+  });
+  if(unique.length){
+   todayItems=[...todayItems,...unique];
+   dailyPool=[...todayItems,dailyStoryItem,...evergreen];
+   newsIndex=0;showNews();
+  }else{
+   console.info('No hay efemérides musicales verificadas para esta fecha; se mantienen los tips y curiosidades.');
   }
  }
- loadDailyMusicHistory();
+ loadDailyMusicHistory().catch(error=>console.warn('No se pudieron cargar las efemérides musicales:',error));
 function shuffledDeck(length){
  const deck=Array.from({length},(_,i)=>i);
  for(let i=deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]];}
