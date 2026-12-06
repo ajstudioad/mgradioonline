@@ -13,8 +13,12 @@
 <meta property="og:description" content="Los grandes éxitos de los 80, 90, 2000 y hasta hoy. Pop, rock, alternative y baladas. Escúchanos en vivo.">
 <meta property="og:url" content="https://mgradioonlinelive.vercel.app/">
 <meta property="og:image" content="https://mgradioonlinelive.vercel.app/logo.png">
+<meta property="og:image:secure_url" content="https://mgradioonlinelive.vercel.app/logo.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1024">
+<meta property="og:image:height" content="1024">
 <meta property="og:image:alt" content="Logo de MG Radio Online">
-<meta name="twitter:card" content="summary">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="MG Radio Online | Diferente y con estilo">
 <meta name="twitter:description" content="Los grandes éxitos de los 80, 90, 2000 y hasta hoy. Escúchanos en vivo.">
 <meta name="twitter:image" content="https://mgradioonlinelive.vercel.app/logo.png">
@@ -129,7 +133,7 @@ main{padding:34px 0 48px}.hero{text-align:center;margin-bottom:24px}.eyebrow{fon
 <div class="live-row"><span class="live-pill"><span class="dot"></span> EN DIRECTO</span><span class="quality">MG Radio Online · 103.9 FM</span></div>
 <h2 class="listen-title">Escúchanos en vivo</h2><p class="listen-sub">Dale al play y disfruta de la mejor selección musical</p>
 <div class="audio-wrap broadcast-player" role="group" aria-label="Controles de reproducción de MG Radio Online">
- <audio id="player" controls preload="none" playsinline><source src="https://stream.zeno.fm/0m42pr5q4ehvv" type="audio/mpeg">Tu navegador no admite audio HTML5.</audio>
+ <audio id="player" controls preload="none" playsinline crossorigin="anonymous"><source src="https://stream.zeno.fm/0m42pr5q4ehvv" type="audio/mpeg">Tu navegador no admite audio HTML5.</audio>
  <button class="broadcast-play" id="broadcastPlay" type="button" aria-label="Reproducir MG Radio Online" aria-pressed="false"><svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 7.2a1.1 1.1 0 0 1 0 1.8l-11 7.2c-.7.4-1.6-.1-1.6-.9V4.8z"/></svg><svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z"/></svg></button>
  <span class="broadcast-time" id="broadcastTime" aria-live="off">00:00</span>
  <div class="broadcast-volume"><button class="broadcast-mute" id="broadcastMute" type="button" aria-label="Silenciar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zm12.5 3a3.5 3.5 0 0 0-2-3.16v6.32a3.5 3.5 0 0 0 2-3.16zm-2-8.5v2.06a7 7 0 0 1 0 12.88v2.06a9 9 0 0 0 0-17z"/></svg></button><span class="mute-status" id="muteStatus" aria-live="polite">MUTE</span><input id="broadcastVolume" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volumen"></div>
@@ -435,47 +439,87 @@ setInterval(()=>{if(!rdsMessage)return;rdsIndex=(rdsIndex+1)%rdsMessages.length;
 
 const likeKey='mgRadioLikedV1';const likeBtn=document.getElementById('likeBtn');let liked=localStorage.getItem(likeKey)==='1';function paintLike(){likeBtn.classList.toggle('active',liked);likeBtn.setAttribute('aria-pressed',String(liked));likeBtn.textContent=liked?'♥ Me gusta':'♡ Me gusta';}paintLike();likeBtn.addEventListener('click',()=>{liked=!liked;try{localStorage.setItem(likeKey,liked?'1':'0');}catch(_){}paintLike();});
 document.getElementById('shareBtn').addEventListener('click',async()=>{const shareData={title:'MG Radio Online',text:'Escucha MG Radio Online — Diferente y con estilo.',url:location.href};try{if(navigator.share){await navigator.share(shareData);}else if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(location.href);alert('Enlace de MG Radio Online copiado.');}else{window.prompt('Copia el enlace de MG Radio Online:',location.href);}}catch(e){if(e.name!=='AbortError')alert('No se pudo compartir automáticamente. Puedes copiar la dirección de la página.');}});
-// VU meters visuales, suavizados. Simulación visual: no mide el audio real de Zeno.
+// VU-metro real: analiza el audio que reproduce el elemento <audio>.
+// Requiere permiso CORS del servidor de streaming de Zeno.
 const vuTracks=[document.getElementById('vuTrackL'),document.getElementById('vuTrackR')];
 const vuChannels=[document.getElementById('vuLeft'),document.getElementById('vuRight')];
 vuTracks.forEach(track=>{for(let i=0;i<24;i++){const seg=document.createElement('i');track.append(seg);}});
-let vuTimer=null;
-let vuStep=0;
-function animateVu(){
-  if(player.paused){stopVu();return;}
-  vuStep++;
-  // VU vertical con rebote rápido, caída más gradual y pequeñas variaciones entre L/R.
-  // Es una animación de ambiente: no analiza la señal real que llega desde Zeno.
-  const t=performance.now()/1000;
-  const pulse=(x)=>Math.pow(Math.max(0,Math.sin(x)),1.25);
-  const levels=[
-    .43 + .19*Math.sin(t*3.8) + .15*Math.sin(t*7.1+.6) + .15*pulse(t*8.4+.2),
-    .40 + .18*Math.sin(t*4.15+1.1) + .16*Math.sin(t*6.6+2.0) + .16*pulse(t*8.9+1.4)
-  ];
-  vuTracks.forEach((track,ch)=>{
-    const level=Math.max(.08,Math.min(.98,levels[ch]));
-    const count=Math.round(level*24);
-    [...track.children].forEach((seg,i)=>{
-      const flicker=(i>=count-2 && i<=count+1) ? (Math.random()>.38) : i<count;
-      seg.classList.toggle('on',flicker);
-    });
-  });
-  vuTimer=setTimeout(animateVu,65);
-}
-function startVu(){
-  if(vuTimer!==null)return;
-  vuChannels.forEach(channel=>channel.classList.add('active'));
-  animateVu();
-}
-function stopVu(){
-  if(vuTimer!==null){clearTimeout(vuTimer);vuTimer=null;}
+let vuAudioContext=null,vuSource=null,vuLeftAnalyser=null,vuRightAnalyser=null;
+let vuDataLeft=null,vuDataRight=null,vuFrame=0;
+function clearVu(){
   vuChannels.forEach(channel=>channel.classList.remove('active'));
   vuTracks.forEach(track=>[...track.children].forEach(seg=>seg.classList.remove('on')));
+}
+function stopVu(){
+  if(vuFrame)cancelAnimationFrame(vuFrame);
+  vuFrame=0;
+  clearVu();
+}
+function setupRealVu(){
+  if(vuSource)return;
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass)return;
+  try{
+    vuAudioContext=new AudioContextClass();
+    vuSource=vuAudioContext.createMediaElementSource(player);
+    const splitter=vuAudioContext.createChannelSplitter(2);
+    vuLeftAnalyser=vuAudioContext.createAnalyser();
+    vuRightAnalyser=vuAudioContext.createAnalyser();
+    [vuLeftAnalyser,vuRightAnalyser].forEach(analyser=>{
+      analyser.fftSize=1024;
+      analyser.smoothingTimeConstant=.72;
+    });
+    vuSource.connect(vuAudioContext.destination);
+    vuSource.connect(splitter);
+    splitter.connect(vuLeftAnalyser,0);
+    splitter.connect(vuRightAnalyser,1);
+    vuDataLeft=new Uint8Array(vuLeftAnalyser.fftSize);
+    vuDataRight=new Uint8Array(vuRightAnalyser.fftSize);
+  }catch(error){
+    vuSource=null;
+    stopVu();
+  }
+}
+function getVuLevel(analyser,data){
+  analyser.getByteTimeDomainData(data);
+  let sum=0;
+  for(let i=0;i<data.length;i++){
+    const sample=(data[i]-128)/128;
+    sum+=sample*sample;
+  }
+  const rms=Math.sqrt(sum/data.length);
+  if(rms<.008)return 0;
+  const scaled=(20*Math.log10(rms)+48)/48;
+  return Math.max(0,Math.min(24,Math.round(scaled*24)));
+}
+function paintVu(track,level){
+  [...track.children].forEach((seg,index)=>seg.classList.toggle('on',index<level));
+}
+function animateRealVu(){
+  if(player.paused||player.ended||!vuLeftAnalyser||!vuRightAnalyser){
+    stopVu();
+    return;
+  }
+  paintVu(vuTracks[0],getVuLevel(vuLeftAnalyser,vuDataLeft));
+  paintVu(vuTracks[1],getVuLevel(vuRightAnalyser,vuDataRight));
+  vuFrame=requestAnimationFrame(animateRealVu);
+}
+async function startVu(){
+  setupRealVu();
+  if(!vuAudioContext||!vuLeftAnalyser||!vuRightAnalyser)return;
+  try{
+    if(vuAudioContext.state==='suspended')await vuAudioContext.resume();
+    vuChannels.forEach(channel=>channel.classList.add('active'));
+    stopVu();
+    vuChannels.forEach(channel=>channel.classList.add('active'));
+    vuFrame=requestAnimationFrame(animateRealVu);
+  }catch(error){stopVu();}
 }
 player.addEventListener('play',startVu);
 player.addEventListener('playing',startVu);
 player.addEventListener('pause',stopVu);
 player.addEventListener('ended',stopVu);
+player.addEventListener('emptied',stopVu);
 // MG Music News: cambia cada minuto; álbum destacado e historia también rotan durante el día.
 const newsBank={
   '11-21':[
