@@ -182,6 +182,34 @@ const trackArt=document.getElementById('trackArt');
 let artLookupTimer=null;
 let lastArtQuery='';
 function splitTrack(raw){let text=String(raw||'').trim().replace(/^MG Radio On Air:\s*/i,'');let parts=text.split(/\s[-–—]\s/);if(parts.length>=2)return {artist:parts[0].trim(),title:parts.slice(1).join(' - ').trim()};return {artist:'',title:text};}
+// Android / Chrome: información de la canción en la pantalla bloqueada.
+function updateLockScreenTrack(raw){
+ const session=navigator.mediaSession;
+ if(!session||typeof MediaMetadata==='undefined')return;
+ const track=splitTrack(raw);
+ if(!track.title)return;
+ const metadata={
+  title:track.title,
+  artist:track.artist||'MG Radio Online',
+  album:'MG Radio Online',
+  artwork:[{src:'https://mgradioonlinelive.vercel.app/favicon-mg.png',sizes:'256x256',type:'image/png'}]
+ };
+ try{session.metadata=new MediaMetadata(metadata);}catch(_){}
+}
+if(navigator.mediaSession){
+ try{
+  navigator.mediaSession.setActionHandler('play',()=>player.play().catch(()=>{}));
+  navigator.mediaSession.setActionHandler('pause',()=>player.pause());
+ }catch(_){}
+ player.addEventListener('play',()=>{
+  try{navigator.mediaSession.playbackState='playing';}catch(_){}
+  if(currentRaw)updateLockScreenTrack(currentRaw);
+ });
+ player.addEventListener('playing',()=>{if(currentRaw)updateLockScreenTrack(currentRaw);});
+ player.addEventListener('pause',()=>{try{navigator.mediaSession.playbackState='paused';}catch(_){}});
+ player.addEventListener('ended',()=>{try{navigator.mediaSession.playbackState='none';}catch(_){}});
+}
+
 async function updateArtwork(raw){const parsed=splitTrack(raw);const query=[parsed.artist,parsed.title].filter(Boolean).join(' ');if(!query||query===lastArtQuery)return;lastArtQuery=query;trackArt.src='mg-fallback.png';trackArt.alt='Logo de MG Radio Online';currentSongCover.src='mg-fallback.png';currentSongCover.alt='Logo de MG Radio Online';try{const url='https://itunes.apple.com/search?term='+encodeURIComponent(query)+'&entity=song&limit=5';const response=await fetch(url);if(!response.ok)throw new Error('Artwork lookup failed');const data=await response.json();const results=data.results||[];const item=results.find(x=>x.artworkUrl100&&(x.artistName||'').toLowerCase().includes((parsed.artist||'').toLowerCase())&&(x.trackName||'').toLowerCase().includes((parsed.title||'').toLowerCase()))||results.find(x=>x.artworkUrl100);if(item&&lastArtQuery===query){const cover=item.artworkUrl100.replace('100x100bb','400x400bb');const alt='Carátula de '+(item.trackName||parsed.title)+' — '+(item.artistName||parsed.artist);trackArt.src=cover;trackArt.alt=alt;currentSongCover.src=cover;currentSongCover.alt=alt;}}catch(_){if(lastArtQuery===query){trackArt.src='mg-fallback.png';trackArt.alt='Logo de MG Radio Online';currentSongCover.src='mg-fallback.png';currentSongCover.alt='Logo de MG Radio Online';}}}
 let historyItems=[];
 let currentRaw='';
@@ -417,7 +445,7 @@ async function updateCurrentSongFeature(raw){
   }
  }
 }
-function receiveTrack(title){const clean=String(title||'').trim();if(!clean)return;if(clean===currentRaw)return;if(currentRaw&&!isStationBreak(currentRaw)){historyItems=historyItems.filter(x=>x!==currentRaw&&x!==clean);historyItems.unshift(currentRaw);historyItems=historyItems.slice(0,10);}currentRaw=clean;if(!isStationBreak(clean))historyItems=historyItems.filter(x=>x!==clean);nowPlaying.textContent=clean;updateArtwork(clean);updateCurrentSongFeature(clean);try{localStorage.setItem(historyKey,JSON.stringify(historyItems));}catch(_){}renderHistory();}
+function receiveTrack(title){const clean=String(title||'').trim();if(!clean)return;if(clean===currentRaw){updateLockScreenTrack(clean);return;}if(currentRaw&&!isStationBreak(currentRaw)){historyItems=historyItems.filter(x=>x!==currentRaw&&x!==clean);historyItems.unshift(currentRaw);historyItems=historyItems.slice(0,10);}currentRaw=clean;if(!isStationBreak(clean))historyItems=historyItems.filter(x=>x!==clean);nowPlaying.textContent=clean;updateLockScreenTrack(clean);updateArtwork(clean);updateCurrentSongFeature(clean);try{localStorage.setItem(historyKey,JSON.stringify(historyItems));}catch(_){}renderHistory();}
 renderHistory();
 if('EventSource' in window){const events=new EventSource(STREAM_TITLE_URL);events.onmessage=(event)=>{try{const data=JSON.parse(event.data);if(data.streamTitle)receiveTrack(data.streamTitle);}catch(_){}};events.onerror=()=>{if(nowPlaying.textContent==='Conectando con la emisora…')nowPlaying.textContent='Esperando los datos de la canción…';};}else{nowPlaying.textContent='Este navegador no admite la información musical en directo.';}
 // Controles visuales del reproductor broadcast. El tiempo indica cuánto lleva sonando esta sesión.
